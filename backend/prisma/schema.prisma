@@ -1,0 +1,199 @@
+// Prisma schema — Foundation (Auth/Workspace) + WhatsApp Marketing module only.
+// Other modules (CRM, Social, Campaigns-general, AI, Billing) will be added later.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  CONTENT_MANAGER
+  SALES_AGENT
+  ANALYST
+  CLIENT
+}
+
+enum TemplateStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  DISABLED
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  RUNNING
+  COMPLETED
+  PAUSED
+  FAILED
+}
+
+enum MessageDirection {
+  OUTBOUND
+  INBOUND
+}
+
+enum MessageStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships WorkspaceMember[]
+
+  @@map("users")
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members           WorkspaceMember[]
+  whatsappAccounts  WhatsappAccount[]
+  contacts          Contact[]
+  messageTemplates  MessageTemplate[]
+  campaigns         Campaign[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        WorkspaceRole
+  createdAt   DateTime      @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@map("workspace_members")
+}
+
+model WhatsappAccount {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  displayName        String
+  phoneNumber        String
+  phoneNumberId      String   // Meta Cloud API phone number id
+  wabaId             String   // WhatsApp Business Account id
+  accessTokenEncrypted String
+  status             String   @default("connected")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  workspace Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  templates MessageTemplate[]
+  campaigns Campaign[]
+  messages  MessageLog[]
+
+  @@map("whatsapp_accounts")
+}
+
+model Contact {
+  id          String   @id @default(cuid())
+  workspaceId String
+  phone       String
+  name        String?
+  optedOut    Boolean  @default(false)
+  tags        String[] @default([])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  messages  MessageLog[]
+
+  @@unique([workspaceId, phone])
+  @@map("contacts")
+}
+
+model MessageTemplate {
+  id                String         @id @default(cuid())
+  workspaceId       String
+  whatsappAccountId String
+  name              String
+  language          String         @default("en")
+  category          String
+  bodyText          String
+  variables          String[]      @default([])
+  status            TemplateStatus @default(PENDING)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  whatsappAccount WhatsappAccount @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
+  campaigns       Campaign[]
+
+  @@unique([whatsappAccountId, name, language])
+  @@map("message_templates")
+}
+
+model Campaign {
+  id                String         @id @default(cuid())
+  workspaceId       String
+  whatsappAccountId String
+  templateId        String
+  name              String
+  status            CampaignStatus @default(DRAFT)
+  scheduledAt       DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  whatsappAccount WhatsappAccount @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
+  template        MessageTemplate @relation(fields: [templateId], references: [id])
+  messages        MessageLog[]
+
+  @@map("campaigns")
+}
+
+model MessageLog {
+  id                String            @id @default(cuid())
+  workspaceId       String
+  whatsappAccountId String
+  campaignId        String?
+  contactId         String?
+  direction         MessageDirection
+  status            MessageStatus     @default(QUEUED)
+  content           String
+  providerMessageId String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  whatsappAccount WhatsappAccount @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
+  campaign        Campaign?       @relation(fields: [campaignId], references: [id])
+  contact         Contact?        @relation(fields: [contactId], references: [id])
+
+  @@map("message_logs")
+}
+
+model WebhookEvent {
+  id         String   @id @default(cuid())
+  source     String   @default("whatsapp")
+  payload    Json
+  processed  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@map("webhook_events")
+}
