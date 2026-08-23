@@ -1,32 +1,29 @@
 'use client';
 
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getToken, getWorkspaceId } from '@/lib/api';
 
-function subscribe(callback: () => void) {
-  window.addEventListener('storage', callback);
-  return () => window.removeEventListener('storage', callback);
-}
-
-function getSnapshot() {
-  return !!(getToken() && getWorkspaceId());
-}
-
-function getServerSnapshot() {
-  return false;
-}
+type AuthState = 'checking' | 'authenticated' | 'unauthenticated';
 
 export function RequireAuth({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const authenticated = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const [status, setStatus] = useState<AuthState>('checking');
 
+  // One-time client-only read of localStorage on mount — not a reactive
+  // external-store subscription, so the usual "avoid setState in effect"
+  // guidance doesn't apply here.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
-    if (!authenticated) {
+    if (getToken() && getWorkspaceId()) {
+      setStatus('authenticated');
+    } else {
+      setStatus('unauthenticated');
       router.replace('/login');
     }
-  }, [authenticated, router]);
+  }, [router]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
-  if (!authenticated) return null;
+  if (status !== 'authenticated') return null;
   return <>{children}</>;
 }
