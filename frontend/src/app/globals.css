@@ -24,3 +24,17 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Form fields always sit on a white surface in this app's UI, regardless of
+   the system color scheme, so force readable text/placeholder colors here
+   instead of inheriting the (possibly light) --foreground value. */
+input,
+textarea,
+select {
+  color: #171717;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #9ca3af;
+}
