@@ -11,6 +11,13 @@ export interface SendTemplateMessageParams {
   variables: string[];
 }
 
+export interface SendTextMessageParams {
+  phoneNumberId: string;
+  accessToken: string;
+  toPhone: string;
+  text: string;
+}
+
 export interface SendResult {
   success: boolean;
   providerMessageId?: string;
@@ -49,6 +56,30 @@ export class WhatsappCloudApiService {
       },
     };
 
+    return this.post(url, accessToken, body);
+  }
+
+  /**
+   * Free-form text reply. Only valid within the 24-hour customer service
+   * window opened by an inbound message — Meta rejects it outside that
+   * window, at which point a template message (sendTemplateMessage) is
+   * required instead.
+   */
+  async sendTextMessage(params: SendTextMessageParams): Promise<SendResult> {
+    const { phoneNumberId, accessToken, toPhone, text } = params;
+
+    const url = `${GRAPH_API_BASE}/${phoneNumberId}/messages`;
+    const body = {
+      messaging_product: 'whatsapp',
+      to: toPhone,
+      type: 'text',
+      text: { body: text },
+    };
+
+    return this.post(url, accessToken, body);
+  }
+
+  private async post(url: string, accessToken: string, body: unknown): Promise<SendResult> {
     try {
       const response = await fetch(url, {
         method: 'POST',
