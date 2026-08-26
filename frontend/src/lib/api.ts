@@ -43,6 +43,13 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   const response = await fetch(`${API_URL}${path}`, { ...options, headers });
 
   if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') {
+      clearToken();
+      // Plain utility module, not a component — no access to useRouter here,
+      // and a full reload is fine since we're clearing all client auth state.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.href = '/login';
+    }
     const body = await response.json().catch(() => ({}));
     throw new ApiError(response.status, body.message ?? 'Request failed');
   }
