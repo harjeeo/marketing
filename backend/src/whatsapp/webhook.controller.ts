@@ -57,6 +57,7 @@ export class WebhookController {
     });
 
     await this.processStatuses(payload);
+    await this.processInboundMessages(payload);
     return { received: true };
   }
 
@@ -86,6 +87,73 @@ export class WebhookController {
         });
       }
     }
+  }
+
+  /**
+   * Handles a customer's reply to the business number. WhatsApp Cloud API is
+   * headless (no companion app), so this webhook is the only place these
+   * ever surface — we persist them as inbound MessageLog rows so they show
+   * up in the app's Inbox.
+   */
+  private async processInboundMessages(payload: any) {
+    const changes = payload?.entry?.flatMap((e: any) => e.changes ?? []) ?? [];
+
+    for (const change of changes) {
+      const value = change?.value;
+      const phoneNumberId = value?.metadata?.phone_number_id;
+      const messages = value?.messages ?? [];
+      if (!phoneNumberId || messages.length === 0) continue;
+
+      const account = await this.prisma.whatsappAccount.findFirst({
+        where: { phoneNumberId },
+      });
+      if (!account) {
+        this.logger.warn(`Inbound message for unknown phone number ID ${phoneNumberId}`);
+        continue;
+      }
+
+      const contactsMeta: Array<{ wa_id: string; profile?: { name?: string } }> =
+        value?.contacts ?? [];
+
+      for (const message of messages) {
+        const fromPhone = message.from;
+        if (!fromPhone) continue;
+
+        const profileName = contactsMeta.find((c) => c.wa_id === fromPhone)?.profile?.name;
+        const content = this.extractMessageText(message);
+
+        const contact = await this.prisma.contact.upsert({
+          where: { workspaceId_phone: { workspaceId: account.workspaceId, phone: fromPhone } },
+          update: profileName ? { name: profileName } : {},
+          create: { workspaceId: account.workspaceId, phone: fromPhone, name: profileName },
+        });
+
+        await this.prisma.messageLog.create({
+          data: {
+            workspaceId: account.workspaceId,
+            whatsappAccountId: account.id,
+            contactId: contact.id,
+            direction: 'INBOUND',
+            status: 'DELIVERED',
+            content,
+            providerMessageId: message.id,
+          },
+        });
+      }
+    }
+  }
+
+  private extractMessageText(message: any): string {
+    if (message.type === 'text') return message.text?.body ?? '';
+    if (message.type === 'button') return message.button?.text ?? '[button reply]';
+    if (message.type === 'interactive') {
+      return (
+        message.interactive?.button_reply?.title ??
+        message.interactive?.list_reply?.title ??
+        '[interactive reply]'
+      );
+    }
+    return `[${message.type} message]`;
   }
 
   private mapMetaStatus(status: string): 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | null {

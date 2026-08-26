@@ -36,9 +36,23 @@ export default function InboxPage() {
 
       <div className="mt-6 divide-y divide-neutral-100 rounded-xl border border-neutral-200 bg-white">
         {messages.map((m) => (
-          <div key={m.id} className="flex items-start justify-between gap-4 px-6 py-4">
+          <div
+            key={m.id}
+            className={`flex items-start justify-between gap-4 px-6 py-4 ${
+              m.direction === 'INBOUND' ? 'bg-emerald-50/40' : ''
+            }`}
+          >
             <div>
               <p className="text-sm font-medium text-neutral-800">
+                {m.direction === 'INBOUND' ? (
+                  <span className="mr-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                    Reply
+                  </span>
+                ) : (
+                  <span className="mr-2 rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500">
+                    Sent
+                  </span>
+                )}
                 {m.contact?.name ?? m.contact?.phone ?? 'Unknown contact'}
                 {m.campaign && <span className="ml-2 text-xs text-neutral-400">via {m.campaign.name}</span>}
               </p>
