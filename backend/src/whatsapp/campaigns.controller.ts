@@ -38,4 +38,10 @@ export class CampaignsController {
   pause(@Param('workspaceId') workspaceId: string, @Param('id') id: string) {
     return this.service.pause(workspaceId, id);
   }
+
+  @Patch(':id/cancel-schedule')
+  @Roles('OWNER', 'ADMIN')
+  cancelSchedule(@Param('workspaceId') workspaceId: string, @Param('id') id: string) {
+    return this.service.cancelSchedule(workspaceId, id);
+  }
 }

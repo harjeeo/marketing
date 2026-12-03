@@ -5,6 +5,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
 import { WHATSAPP_CAMPAIGN_QUEUE } from './whatsapp.constants';
 
+function scheduledJobId(campaignId: string) {
+  return `scheduled-${campaignId}`;
+}
+
 @Injectable()
 export class CampaignsService {
   constructor(
@@ -26,6 +30,14 @@ export class CampaignsService {
       throw new BadRequestException('Select at least one contact');
     }
 
+    let scheduledAt: Date | null = null;
+    if (dto.scheduledAt) {
+      scheduledAt = new Date(dto.scheduledAt);
+      if (scheduledAt.getTime() <= Date.now()) {
+        throw new BadRequestException('Scheduled time must be in the future');
+      }
+    }
+
     const contacts = await this.prisma.contact.findMany({
       where: { id: { in: dto.contactIds }, workspaceId, optedOut: false },
     });
@@ -40,8 +52,8 @@ export class CampaignsService {
         whatsappAccountId: dto.whatsappAccountId,
         templateId: dto.templateId,
         name: dto.name,
-        status: dto.scheduledAt ? 'SCHEDULED' : 'DRAFT',
-        scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : null,
+        status: scheduledAt ? 'SCHEDULED' : 'DRAFT',
+        scheduledAt,
       },
     });
 
@@ -56,6 +68,14 @@ export class CampaignsService {
         content: template.bodyText,
       })),
     });
+
+    if (scheduledAt) {
+      await this.campaignQueue.add(
+        'send-campaign',
+        { workspaceId, campaignId: campaign.id },
+        { delay: scheduledAt.getTime() - Date.now(), jobId: scheduledJobId(campaign.id) },
+      );
+    }
 
     return campaign;
   }
@@ -85,10 +105,29 @@ export class CampaignsService {
       throw new BadRequestException(`Campaign is already ${campaign.status.toLowerCase()}`);
     }
 
-    await this.prisma.campaign.update({ where: { id }, data: { status: 'RUNNING' } });
+    // Replace any pending scheduled job so it can't also fire and double-send.
+    const pendingJob = await this.campaignQueue.getJob(scheduledJobId(id));
+    if (pendingJob) await pendingJob.remove();
+
+    await this.prisma.campaign.update({ where: { id }, data: { status: 'RUNNING', scheduledAt: null } });
     await this.campaignQueue.add('send-campaign', { workspaceId, campaignId: id });
 
     return { success: true, status: 'RUNNING' };
+  }
+
+  async cancelSchedule(workspaceId: string, id: string) {
+    const campaign = await this.findOneOrThrow(workspaceId, id);
+    if (campaign.status !== 'SCHEDULED') {
+      throw new BadRequestException('Campaign is not scheduled');
+    }
+
+    const pendingJob = await this.campaignQueue.getJob(scheduledJobId(id));
+    if (pendingJob) await pendingJob.remove();
+
+    return this.prisma.campaign.update({
+      where: { id },
+      data: { status: 'DRAFT', scheduledAt: null },
+    });
   }
 
   async pause(workspaceId: string, id: string) {

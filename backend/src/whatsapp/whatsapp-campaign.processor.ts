@@ -40,6 +40,10 @@ export class WhatsappCampaignProcessor extends WorkerHost {
       return;
     }
 
+    if (campaign.status !== 'RUNNING') {
+      await this.prisma.campaign.update({ where: { id: campaignId }, data: { status: 'RUNNING' } });
+    }
+
     const pendingMessages = await this.prisma.messageLog.findMany({
       where: { campaignId, status: 'QUEUED' },
       include: { contact: true },

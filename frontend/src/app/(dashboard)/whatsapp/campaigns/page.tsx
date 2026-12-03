@@ -21,8 +21,18 @@ interface Campaign {
   id: string;
   name: string;
   status: string;
+  scheduledAt: string | null;
   _count: { messages: number };
 }
+
+const statusColor: Record<string, string> = {
+  DRAFT: 'bg-neutral-100 text-neutral-600',
+  SCHEDULED: 'bg-blue-50 text-blue-700',
+  RUNNING: 'bg-amber-50 text-amber-700',
+  COMPLETED: 'bg-emerald-50 text-emerald-700',
+  PAUSED: 'bg-neutral-100 text-neutral-600',
+  FAILED: 'bg-red-50 text-red-700',
+};
 
 export default function CampaignsPage() {
   const workspaceId = getWorkspaceId()!;
@@ -32,11 +42,13 @@ export default function CampaignsPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sendTiming, setSendTiming] = useState<'now' | 'later'>('now');
   const [form, setForm] = useState({
     name: '',
     whatsappAccountId: '',
     templateId: '',
     contactIds: [] as string[],
+    scheduledAt: '',
   });
 
   function load() {
@@ -63,9 +75,19 @@ export default function CampaignsPage() {
     try {
       await apiFetch(apiPath(workspaceId, '/whatsapp/campaigns'), {
         method: 'POST',
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          name: form.name,
+          whatsappAccountId: form.whatsappAccountId,
+          templateId: form.templateId,
+          contactIds: form.contactIds,
+          scheduledAt:
+            sendTiming === 'later' && form.scheduledAt
+              ? new Date(form.scheduledAt).toISOString()
+              : undefined,
+        }),
       });
-      setForm({ name: '', whatsappAccountId: '', templateId: '', contactIds: [] });
+      setForm({ name: '', whatsappAccountId: '', templateId: '', contactIds: [], scheduledAt: '' });
+      setSendTiming('now');
       setShowForm(false);
       load();
     } catch (err) {
@@ -75,6 +97,13 @@ export default function CampaignsPage() {
 
   async function handleLaunch(id: string) {
     await apiFetch(apiPath(workspaceId, `/whatsapp/campaigns/${id}/launch`), { method: 'PATCH' });
+    load();
+  }
+
+  async function handleCancelSchedule(id: string) {
+    await apiFetch(apiPath(workspaceId, `/whatsapp/campaigns/${id}/cancel-schedule`), {
+      method: 'PATCH',
+    });
     load();
   }
 
@@ -144,6 +173,43 @@ export default function CampaignsPage() {
           </div>
 
           <div>
+            <span className="mb-2 block text-sm text-neutral-600">Send</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSendTiming('now')}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                  sendTiming === 'now'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                    : 'border-neutral-300 text-neutral-600 hover:bg-neutral-50'
+                }`}
+              >
+                Now
+              </button>
+              <button
+                type="button"
+                onClick={() => setSendTiming('later')}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                  sendTiming === 'later'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                    : 'border-neutral-300 text-neutral-600 hover:bg-neutral-50'
+                }`}
+              >
+                Schedule for later
+              </button>
+            </div>
+            {sendTiming === 'later' && (
+              <input
+                type="datetime-local"
+                required
+                value={form.scheduledAt}
+                onChange={(e) => setForm((f) => ({ ...f, scheduledAt: e.target.value }))}
+                className="mt-2 rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+              />
+            )}
+          </div>
+
+          <div>
             <span className="mb-2 block text-sm text-neutral-600">
               Recipients ({form.contactIds.length} selected)
             </span>
@@ -171,7 +237,7 @@ export default function CampaignsPage() {
             type="submit"
             className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
           >
-            Save campaign
+            {sendTiming === 'later' ? 'Schedule campaign' : 'Save campaign'}
           </button>
         </form>
       )}
@@ -182,6 +248,7 @@ export default function CampaignsPage() {
             <tr>
               <th className="px-6 py-3 font-medium">Name</th>
               <th className="px-6 py-3 font-medium">Recipients</th>
+              <th className="px-6 py-3 font-medium">Scheduled</th>
               <th className="px-6 py-3 font-medium">Status</th>
               <th className="px-6 py-3"></th>
             </tr>
@@ -191,26 +258,41 @@ export default function CampaignsPage() {
               <tr key={c.id}>
                 <td className="px-6 py-3 text-neutral-800">{c.name}</td>
                 <td className="px-6 py-3 text-neutral-600">{c._count.messages}</td>
+                <td className="px-6 py-3 text-neutral-600">
+                  {c.scheduledAt ? new Date(c.scheduledAt).toLocaleString() : '—'}
+                </td>
                 <td className="px-6 py-3">
-                  <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${statusColor[c.status] ?? 'bg-neutral-100 text-neutral-600'}`}
+                  >
                     {c.status}
                   </span>
                 </td>
                 <td className="px-6 py-3 text-right">
-                  {(c.status === 'DRAFT' || c.status === 'SCHEDULED' || c.status === 'PAUSED') && (
-                    <button
-                      onClick={() => handleLaunch(c.id)}
-                      className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-700"
-                    >
-                      Launch
-                    </button>
-                  )}
+                  <div className="flex justify-end gap-2">
+                    {(c.status === 'DRAFT' || c.status === 'SCHEDULED' || c.status === 'PAUSED') && (
+                      <button
+                        onClick={() => handleLaunch(c.id)}
+                        className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+                      >
+                        {c.status === 'SCHEDULED' ? 'Send now' : 'Launch'}
+                      </button>
+                    )}
+                    {c.status === 'SCHEDULED' && (
+                      <button
+                        onClick={() => handleCancelSchedule(c.id)}
+                        className="rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-50"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
             {campaigns.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-6 py-8 text-center text-neutral-500">
+                <td colSpan={5} className="px-6 py-8 text-center text-neutral-500">
                   No campaigns yet.
                 </td>
               </tr>
