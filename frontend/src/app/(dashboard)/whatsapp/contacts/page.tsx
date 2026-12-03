@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Delete02Icon } from '@hugeicons/core-free-icons';
-import { apiFetch, apiPath, getWorkspaceId, ApiError } from '@/lib/api';
+import { Delete02Icon, Upload01Icon, Download01Icon } from '@hugeicons/core-free-icons';
+import { apiFetch, apiPath, getWorkspaceId, getToken, ApiError } from '@/lib/api';
 
 interface Contact {
   id: string;
@@ -13,12 +13,23 @@ interface Contact {
   tags: string[];
 }
 
+interface ImportResult {
+  imported: number;
+  skipped: number;
+  errors: string[];
+}
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+
 export default function ContactsPage() {
   const workspaceId = getWorkspaceId()!;
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({ name: '', phone: '' });
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   function load() {
     apiFetch<Contact[]>(apiPath(workspaceId, '/whatsapp/contacts')).then(setContacts);
@@ -47,6 +58,44 @@ export default function ContactsPage() {
     load();
   }
 
+  async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    setImportResult(null);
+    setError(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await fetch(
+        `${API_URL}${apiPath(workspaceId, '/whatsapp/contacts/import')}`,
+        { method: 'POST', headers: { Authorization: `Bearer ${getToken()}` }, body: formData },
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message ?? 'Import failed');
+      setImportResult(data);
+      load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Import failed');
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }
+
+  async function handleExport() {
+    const response = await fetch(`${API_URL}${apiPath(workspaceId, '/whatsapp/contacts/export')}`, {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'contacts.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div>
       <div className="flex items-center justify-between">
@@ -54,13 +103,50 @@ export default function ContactsPage() {
           <h1 className="text-2xl font-semibold text-neutral-900">Contacts</h1>
           <p className="mt-1 text-sm text-neutral-500">WhatsApp contact list</p>
         </div>
-        <button
-          onClick={() => setShowForm((s) => !s)}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-        >
-          {showForm ? 'Cancel' : 'Add contact'}
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={handleExport}
+            className="flex items-center gap-2 rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-600 hover:bg-neutral-50"
+          >
+            <HugeiconsIcon icon={Download01Icon} size={16} />
+            Export CSV
+          </button>
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-600 hover:bg-neutral-50">
+            <HugeiconsIcon icon={Upload01Icon} size={16} />
+            {importing ? 'Importing…' : 'Import CSV'}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv"
+              onChange={handleImport}
+              className="hidden"
+            />
+          </label>
+          <button
+            onClick={() => setShowForm((s) => !s)}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            {showForm ? 'Cancel' : 'Add contact'}
+          </button>
+        </div>
       </div>
+
+      {importResult && (
+        <div className="mt-4 rounded-lg border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm">
+          <p className="text-neutral-700">
+            Imported <strong>{importResult.imported}</strong>, skipped{' '}
+            <strong>{importResult.skipped}</strong> (already existed)
+            {importResult.errors.length > 0 && `, ${importResult.errors.length} error(s)`}.
+          </p>
+          {importResult.errors.length > 0 && (
+            <ul className="mt-1 list-inside list-disc text-red-600">
+              {importResult.errors.map((e, i) => (
+                <li key={i}>{e}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {showForm && (
         <form
@@ -94,6 +180,7 @@ export default function ContactsPage() {
           </button>
         </form>
       )}
+      {!showForm && error && <p className="mt-4 text-sm text-red-600">{error}</p>}
 
       <div className="mt-6 overflow-hidden rounded-xl border border-neutral-200 bg-white">
         <table className="w-full text-sm">

@@ -1,4 +1,20 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Res,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Express } from 'express';
+import type { Response } from 'express';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { WorkspaceGuard } from '../common/guards/workspace.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -16,10 +32,30 @@ export class ContactsController {
     return this.service.findAll(workspaceId);
   }
 
+  @Get('export')
+  async export(@Param('workspaceId') workspaceId: string, @Res() res: Response) {
+    const csv = await this.service.exportToCsv(workspaceId);
+    res.set({
+      'Content-Type': 'text/csv',
+      'Content-Disposition': 'attachment; filename="contacts.csv"',
+    });
+    res.send(csv);
+  }
+
   @Post()
   @Roles('OWNER', 'ADMIN', 'SALES_AGENT')
   create(@Param('workspaceId') workspaceId: string, @Body() dto: CreateContactDto) {
     return this.service.create(workspaceId, dto);
+  }
+
+  @Post('import')
+  @Roles('OWNER', 'ADMIN', 'SALES_AGENT')
+  @UseInterceptors(FileInterceptor('file'))
+  import(@Param('workspaceId') workspaceId: string, @UploadedFile() file?: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException('No file uploaded');
+    }
+    return this.service.importFromCsv(workspaceId, file.buffer);
   }
 
   @Patch(':id/opt-out')
