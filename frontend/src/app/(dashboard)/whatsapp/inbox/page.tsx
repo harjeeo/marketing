@@ -2,8 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Sent02Icon } from '@hugeicons/core-free-icons';
+import { Sent02Icon, FlashIcon, Add01Icon, Delete02Icon } from '@hugeicons/core-free-icons';
 import { apiFetch, apiPath, getWorkspaceId, ApiError } from '@/lib/api';
+
+interface QuickReply {
+  id: string;
+  title: string;
+  text: string;
+}
 
 interface MessageLog {
   id: string;
@@ -30,6 +36,10 @@ export default function InboxPage() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quickReplies, setQuickReplies] = useState<QuickReply[]>([]);
+  const [showQuickReplyPanel, setShowQuickReplyPanel] = useState(false);
+  const [showManageQuickReplies, setShowManageQuickReplies] = useState(false);
+  const [newQuickReply, setNewQuickReply] = useState({ title: '', text: '' });
 
   function load() {
     apiFetch<MessageLog[]>(apiPath(workspaceId, '/whatsapp/messages')).then((data) => {
@@ -38,7 +48,33 @@ export default function InboxPage() {
     });
   }
 
+  function loadQuickReplies() {
+    apiFetch<QuickReply[]>(apiPath(workspaceId, '/whatsapp/quick-replies')).then(setQuickReplies);
+  }
+
   useEffect(load, [workspaceId]);
+  useEffect(loadQuickReplies, [workspaceId]);
+
+  function insertQuickReply(text: string) {
+    setDraft(text);
+    setShowQuickReplyPanel(false);
+  }
+
+  async function handleCreateQuickReply(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newQuickReply.title.trim() || !newQuickReply.text.trim()) return;
+    await apiFetch(apiPath(workspaceId, '/whatsapp/quick-replies'), {
+      method: 'POST',
+      body: JSON.stringify(newQuickReply),
+    });
+    setNewQuickReply({ title: '', text: '' });
+    loadQuickReplies();
+  }
+
+  async function handleDeleteQuickReply(id: string) {
+    await apiFetch(apiPath(workspaceId, `/whatsapp/quick-replies/${id}`), { method: 'DELETE' });
+    loadQuickReplies();
+  }
 
   const conversations = useMemo(() => {
     const byContact = new Map<string, { contact: NonNullable<MessageLog['contact']>; latest: MessageLog }>();
@@ -154,7 +190,103 @@ export default function InboxPage() {
                 ))}
               </div>
 
+              {showQuickReplyPanel && (
+                <div className="border-t border-neutral-100 bg-neutral-50 px-3 py-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-neutral-500">Quick replies</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowManageQuickReplies((s) => !s)}
+                      className="text-xs font-medium text-emerald-700 hover:underline"
+                    >
+                      {showManageQuickReplies ? 'Done' : 'Manage'}
+                    </button>
+                  </div>
+
+                  {!showManageQuickReplies ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {quickReplies.map((qr) => (
+                        <button
+                          key={qr.id}
+                          type="button"
+                          onClick={() => insertQuickReply(qr.text)}
+                          title={qr.text}
+                          className="rounded-full border border-neutral-300 bg-white px-3 py-1 text-xs font-medium text-neutral-700 hover:border-emerald-500 hover:text-emerald-700"
+                        >
+                          {qr.title}
+                        </button>
+                      ))}
+                      {quickReplies.length === 0 && (
+                        <p className="text-xs text-neutral-400">
+                          No quick replies yet — click Manage to add one.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="mt-2 space-y-2">
+                      {quickReplies.map((qr) => (
+                        <div
+                          key={qr.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-medium text-neutral-800">{qr.title}</p>
+                            <p className="truncate text-xs text-neutral-500">{qr.text}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteQuickReply(qr.id)}
+                            className="shrink-0 text-neutral-400 hover:text-red-600"
+                          >
+                            <HugeiconsIcon icon={Delete02Icon} size={16} />
+                          </button>
+                        </div>
+                      ))}
+
+                      <form onSubmit={handleCreateQuickReply} className="flex items-end gap-2">
+                        <div className="flex-1 space-y-1">
+                          <input
+                            value={newQuickReply.title}
+                            onChange={(e) =>
+                              setNewQuickReply((f) => ({ ...f, title: e.target.value }))
+                            }
+                            placeholder="Shortcut label (e.g. Pricing)"
+                            className="w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-xs outline-none focus:border-emerald-500"
+                          />
+                          <input
+                            value={newQuickReply.text}
+                            onChange={(e) =>
+                              setNewQuickReply((f) => ({ ...f, text: e.target.value }))
+                            }
+                            placeholder="Reply text"
+                            className="w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-xs outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                        >
+                          <HugeiconsIcon icon={Add01Icon} size={16} />
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <form onSubmit={handleSend} className="flex items-center gap-2 border-t border-neutral-100 p-3">
+                <button
+                  type="button"
+                  onClick={() => setShowQuickReplyPanel((s) => !s)}
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${
+                    showQuickReplyPanel
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                      : 'border-neutral-300 text-neutral-500 hover:bg-neutral-50'
+                  }`}
+                  title="Quick replies"
+                >
+                  <HugeiconsIcon icon={FlashIcon} size={18} />
+                </button>
                 <input
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}

@@ -80,12 +80,26 @@ export class CampaignsService {
     return campaign;
   }
 
-  findAll(workspaceId: string) {
-    return this.prisma.campaign.findMany({
+  async findAll(workspaceId: string) {
+    const campaigns = await this.prisma.campaign.findMany({
       where: { workspaceId },
       include: { _count: { select: { messages: true } } },
       orderBy: { createdAt: 'desc' },
     });
+
+    // Prisma doesn't let a single relation be counted twice under different
+    // filters in one _count block, so fetch the failed tally separately.
+    const failedCounts = await this.prisma.messageLog.groupBy({
+      by: ['campaignId'],
+      where: { workspaceId, campaignId: { in: campaigns.map((c) => c.id) }, status: 'FAILED' },
+      _count: { _all: true },
+    });
+    const failedByCampaign = new Map(failedCounts.map((f) => [f.campaignId, f._count._all]));
+
+    return campaigns.map((c) => ({
+      ...c,
+      failedCount: failedByCampaign.get(c.id) ?? 0,
+    }));
   }
 
   async findOneOrThrow(workspaceId: string, id: string) {
@@ -133,5 +147,29 @@ export class CampaignsService {
   async pause(workspaceId: string, id: string) {
     await this.findOneOrThrow(workspaceId, id);
     return this.prisma.campaign.update({ where: { id }, data: { status: 'PAUSED' } });
+  }
+
+  async retryFailed(workspaceId: string, id: string) {
+    const campaign = await this.findOneOrThrow(workspaceId, id);
+    if (campaign.status === 'RUNNING' || campaign.status === 'SCHEDULED') {
+      throw new BadRequestException(`Campaign is ${campaign.status.toLowerCase()}, nothing to retry yet`);
+    }
+
+    const failedCount = await this.prisma.messageLog.count({
+      where: { campaignId: id, status: 'FAILED' },
+    });
+    if (failedCount === 0) {
+      throw new BadRequestException('No failed messages to retry');
+    }
+
+    await this.prisma.messageLog.updateMany({
+      where: { campaignId: id, status: 'FAILED' },
+      data: { status: 'QUEUED', retryCount: 0 },
+    });
+
+    await this.prisma.campaign.update({ where: { id }, data: { status: 'RUNNING' } });
+    await this.campaignQueue.add('send-campaign', { workspaceId, campaignId: id });
+
+    return { success: true, retrying: failedCount };
   }
 }

@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { HugeiconsIcon } from '@hugeicons/react';
+import { RefreshIcon } from '@hugeicons/core-free-icons';
 import { apiFetch, apiPath, getWorkspaceId, ApiError } from '@/lib/api';
 
 interface Account {
@@ -24,6 +26,7 @@ interface Campaign {
   status: string;
   scheduledAt: string | null;
   _count: { messages: number };
+  failedCount: number;
 }
 
 const statusColor: Record<string, string> = {
@@ -128,6 +131,18 @@ export default function CampaignsPage() {
       method: 'PATCH',
     });
     load();
+  }
+
+  async function handleRetryFailed(id: string) {
+    setError(null);
+    try {
+      await apiFetch(apiPath(workspaceId, `/whatsapp/campaigns/${id}/retry-failed`), {
+        method: 'PATCH',
+      });
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to retry');
+    }
   }
 
   return (
@@ -294,6 +309,8 @@ export default function CampaignsPage() {
         </form>
       )}
 
+      {!showForm && error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+
       <div className="mt-6 overflow-hidden rounded-xl border border-neutral-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-neutral-50 text-left text-neutral-500">
@@ -309,7 +326,14 @@ export default function CampaignsPage() {
             {campaigns.map((c) => (
               <tr key={c.id}>
                 <td className="px-6 py-3 text-neutral-800">{c.name}</td>
-                <td className="px-6 py-3 text-neutral-600">{c._count.messages}</td>
+                <td className="px-6 py-3 text-neutral-600">
+                  {c._count.messages}
+                  {c.failedCount > 0 && (
+                    <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs text-red-600">
+                      {c.failedCount} failed
+                    </span>
+                  )}
+                </td>
                 <td className="px-6 py-3 text-neutral-600">
                   {c.scheduledAt ? new Date(c.scheduledAt).toLocaleString() : '—'}
                 </td>
@@ -338,6 +362,16 @@ export default function CampaignsPage() {
                         Cancel
                       </button>
                     )}
+                    {c.failedCount > 0 &&
+                      (c.status === 'COMPLETED' || c.status === 'PAUSED' || c.status === 'FAILED') && (
+                        <button
+                          onClick={() => handleRetryFailed(c.id)}
+                          className="flex items-center gap-1 rounded-lg border border-neutral-300 px-3 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-50"
+                        >
+                          <HugeiconsIcon icon={RefreshIcon} size={14} />
+                          Retry failed
+                        </button>
+                      )}
                   </div>
                 </td>
               </tr>

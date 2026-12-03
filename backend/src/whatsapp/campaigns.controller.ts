@@ -44,4 +44,10 @@ export class CampaignsController {
   cancelSchedule(@Param('workspaceId') workspaceId: string, @Param('id') id: string) {
     return this.service.cancelSchedule(workspaceId, id);
   }
+
+  @Patch(':id/retry-failed')
+  @Roles('OWNER', 'ADMIN')
+  retryFailed(@Param('workspaceId') workspaceId: string, @Param('id') id: string) {
+    return this.service.retryFailed(workspaceId, id);
+  }
 }

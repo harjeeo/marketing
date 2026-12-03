@@ -79,8 +79,22 @@ model Workspace {
   contacts          Contact[]
   messageTemplates  MessageTemplate[]
   campaigns         Campaign[]
+  quickReplies      QuickReply[]
 
   @@map("workspaces")
+}
+
+model QuickReply {
+  id          String   @id @default(cuid())
+  workspaceId String
+  title       String
+  text        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("quick_replies")
 }
 
 model WorkspaceMember {
@@ -189,6 +203,7 @@ model MessageLog {
   status            MessageStatus     @default(QUEUED)
   content           String
   providerMessageId String?
+  retryCount        Int               @default(0)
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
 

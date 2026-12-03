@@ -13,6 +13,8 @@ import { MessagesController } from './messages.controller';
 import { WebhookController } from './webhook.controller';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsController } from './analytics.controller';
+import { QuickRepliesService } from './quick-replies.service';
+import { QuickRepliesController } from './quick-replies.controller';
 import { WhatsappCloudApiService } from './whatsapp-cloud-api.service';
 import { WhatsappCampaignProcessor } from './whatsapp-campaign.processor';
 import { WHATSAPP_CAMPAIGN_QUEUE } from './whatsapp.constants';
@@ -27,6 +29,7 @@ import { WHATSAPP_CAMPAIGN_QUEUE } from './whatsapp.constants';
     MessagesController,
     WebhookController,
     AnalyticsController,
+    QuickRepliesController,
   ],
   providers: [
     WhatsappAccountsService,
@@ -37,6 +40,7 @@ import { WHATSAPP_CAMPAIGN_QUEUE } from './whatsapp.constants';
     WhatsappCloudApiService,
     WhatsappCampaignProcessor,
     AnalyticsService,
+    QuickRepliesService,
   ],
 })
 export class WhatsappModule {}

@@ -11,6 +11,13 @@ interface SendCampaignJobData {
   campaignId: string;
 }
 
+// Total attempts per message, including the first one — covers transient
+// Graph API hiccups (rate limits, brief network errors) without needing the
+// user to intervene. Messages that still fail after this stay FAILED and
+// can be retried manually from the campaign's "Retry failed" action.
+const MAX_ATTEMPTS = 3;
+const RETRY_BACKOFF_MS = 3000;
+
 /**
  * Sends queued messages for a campaign one at a time, respecting a fixed
  * delay between sends so a single campaign cannot burst past WhatsApp's
@@ -54,20 +61,37 @@ export class WhatsappCampaignProcessor extends WorkerHost {
     for (const message of pendingMessages) {
       if (!message.contact) continue;
 
-      const result = await this.cloudApi.sendTemplateMessage({
-        phoneNumberId: campaign.whatsappAccount.phoneNumberId,
-        accessToken,
-        toPhone: message.contact.phone,
-        templateName: campaign.template.name,
-        language: campaign.template.language,
-        variables: [],
-      });
+      let attempt = message.retryCount;
+      let result: Awaited<ReturnType<typeof this.cloudApi.sendTemplateMessage>>;
+
+      while (true) {
+        attempt++;
+        result = await this.cloudApi.sendTemplateMessage({
+          phoneNumberId: campaign.whatsappAccount.phoneNumberId,
+          accessToken,
+          toPhone: message.contact.phone,
+          templateName: campaign.template.name,
+          language: campaign.template.language,
+          variables: [],
+        });
+
+        if (result.success || attempt >= MAX_ATTEMPTS) break;
+
+        this.logger.warn(
+          `Send to ${message.contact.phone} failed (attempt ${attempt}/${MAX_ATTEMPTS}), retrying: ${result.error}`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, RETRY_BACKOFF_MS));
+      }
 
       await this.prisma.messageLog.update({
         where: { id: message.id },
         data: result.success
-          ? { status: 'SENT', providerMessageId: result.providerMessageId }
-          : { status: 'FAILED', content: `${message.content}\n[error] ${result.error}` },
+          ? { status: 'SENT', providerMessageId: result.providerMessageId, retryCount: attempt - 1 }
+          : {
+              status: 'FAILED',
+              content: `${message.content}\n[error] ${result.error}`,
+              retryCount: attempt,
+            },
       });
 
       // Stay comfortably under WhatsApp's per-second rate limits.
