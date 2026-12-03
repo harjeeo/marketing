@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { apiFetch, apiPath, getWorkspaceId } from '@/lib/api';
+import { HugeiconsIcon } from '@hugeicons/react';
+import { Download01Icon } from '@hugeicons/core-free-icons';
+import { apiFetch, apiPath, getWorkspaceId, getToken } from '@/lib/api';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 interface Overview {
   totalContacts: number;
@@ -46,10 +50,30 @@ function formatDay(iso: string) {
 export default function AnalyticsPage() {
   const workspaceId = getWorkspaceId()!;
   const [data, setData] = useState<Overview | null>(null);
+  const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null);
 
   useEffect(() => {
     apiFetch<Overview>(apiPath(workspaceId, '/whatsapp/analytics/overview')).then(setData);
   }, [workspaceId]);
+
+  async function handleExport(format: 'csv' | 'pdf') {
+    setExporting(format);
+    try {
+      const response = await fetch(
+        `${API_URL}${apiPath(workspaceId, `/whatsapp/analytics/export.${format}`)}`,
+        { headers: { Authorization: `Bearer ${getToken()}` } },
+      );
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `analytics-report.${format}`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(null);
+    }
+  }
 
   if (!data) {
     return <p className="text-sm text-neutral-500">Loading analytics…</p>;
@@ -68,9 +92,29 @@ export default function AnalyticsPage() {
 
   return (
     <div>
-      <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Analytics</h1>
-        <p className="mt-1 text-sm text-neutral-500">WhatsApp performance overview</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-neutral-900">Analytics</h1>
+          <p className="mt-1 text-sm text-neutral-500">WhatsApp performance overview</p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => handleExport('csv')}
+            disabled={exporting !== null}
+            className="flex items-center gap-2 rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-600 hover:bg-neutral-50 disabled:opacity-50"
+          >
+            <HugeiconsIcon icon={Download01Icon} size={16} />
+            {exporting === 'csv' ? 'Exporting…' : 'Export CSV'}
+          </button>
+          <button
+            onClick={() => handleExport('pdf')}
+            disabled={exporting !== null}
+            className="flex items-center gap-2 rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-600 hover:bg-neutral-50 disabled:opacity-50"
+          >
+            <HugeiconsIcon icon={Download01Icon} size={16} />
+            {exporting === 'pdf' ? 'Exporting…' : 'Export PDF'}
+          </button>
+        </div>
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
