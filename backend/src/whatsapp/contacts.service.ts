@@ -3,6 +3,7 @@ import { parse } from 'csv-parse/sync';
 import { stringify } from 'csv-stringify/sync';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateContactDto } from './dto/create-contact.dto';
+import { UpdateContactDto } from './dto/update-contact.dto';
 
 export interface ImportResult {
   imported: number;
@@ -33,11 +34,23 @@ export class ContactsService {
     });
   }
 
-  findAll(workspaceId: string) {
+  findAll(workspaceId: string, tag?: string) {
     return this.prisma.contact.findMany({
-      where: { workspaceId },
+      where: { workspaceId, ...(tag ? { tags: { has: tag } } : {}) },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  async listTags(workspaceId: string): Promise<string[]> {
+    const contacts = await this.prisma.contact.findMany({
+      where: { workspaceId },
+      select: { tags: true },
+    });
+    const tags = new Set<string>();
+    for (const c of contacts) {
+      for (const t of c.tags) tags.add(t);
+    }
+    return [...tags].sort();
   }
 
   async findOneOrThrow(workspaceId: string, id: string) {
@@ -46,6 +59,17 @@ export class ContactsService {
       throw new NotFoundException('Contact not found');
     }
     return contact;
+  }
+
+  async update(workspaceId: string, id: string, dto: UpdateContactDto) {
+    await this.findOneOrThrow(workspaceId, id);
+    return this.prisma.contact.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.tags !== undefined ? { tags: dto.tags } : {}),
+      },
+    });
   }
 
   async optOut(workspaceId: string, id: string) {

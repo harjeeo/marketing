@@ -1,8 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Delete02Icon, Upload01Icon, Download01Icon } from '@hugeicons/core-free-icons';
+import {
+  Delete02Icon,
+  Upload01Icon,
+  Download01Icon,
+  Tag01Icon,
+  Cancel01Icon,
+} from '@hugeicons/core-free-icons';
 import { apiFetch, apiPath, getWorkspaceId, getToken, ApiError } from '@/lib/api';
 
 interface Contact {
@@ -26,10 +32,13 @@ export default function ContactsPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: '', phone: '' });
+  const [form, setForm] = useState({ name: '', phone: '', tags: '' });
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [activeTags, setActiveTags] = useState<string[]>([]);
+  const [editingTagsFor, setEditingTagsFor] = useState<string | null>(null);
+  const [newTagInput, setNewTagInput] = useState('');
 
   function load() {
     apiFetch<Contact[]>(apiPath(workspaceId, '/whatsapp/contacts')).then(setContacts);
@@ -37,20 +46,61 @@ export default function ContactsPage() {
 
   useEffect(load, [workspaceId]);
 
+  const allTags = useMemo(() => {
+    const tags = new Set<string>();
+    for (const c of contacts) for (const t of c.tags) tags.add(t);
+    return [...tags].sort();
+  }, [contacts]);
+
+  const visibleContacts = useMemo(() => {
+    if (activeTags.length === 0) return contacts;
+    return contacts.filter((c) => activeTags.every((t) => c.tags.includes(t)));
+  }, [contacts, activeTags]);
+
+  function toggleTagFilter(tag: string) {
+    setActiveTags((tags) => (tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag]));
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     try {
       await apiFetch(apiPath(workspaceId, '/whatsapp/contacts'), {
         method: 'POST',
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          name: form.name,
+          phone: form.phone,
+          tags: form.tags
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean),
+        }),
       });
-      setForm({ name: '', phone: '' });
+      setForm({ name: '', phone: '', tags: '' });
       setShowForm(false);
       load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong');
     }
+  }
+
+  async function handleAddTag(contact: Contact) {
+    const tag = newTagInput.trim();
+    setNewTagInput('');
+    if (!tag || contact.tags.includes(tag)) return;
+    await apiFetch(apiPath(workspaceId, `/whatsapp/contacts/${contact.id}`), {
+      method: 'PATCH',
+      body: JSON.stringify({ tags: [...contact.tags, tag] }),
+    });
+    load();
+  }
+
+  async function handleRemoveTag(contact: Contact, tag: string) {
+    await apiFetch(apiPath(workspaceId, `/whatsapp/contacts/${contact.id}`), {
+      method: 'PATCH',
+      body: JSON.stringify({ tags: contact.tags.filter((t) => t !== tag) }),
+    });
+    load();
   }
 
   async function handleDelete(id: string) {
@@ -171,6 +221,15 @@ export default function ContactsPage() {
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 outline-none focus:border-emerald-500"
             />
           </label>
+          <label className="col-span-2 block text-sm">
+            <span className="mb-1 block text-neutral-600">Tags (comma separated)</span>
+            <input
+              value={form.tags}
+              onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))}
+              placeholder="vip, mumbai, cold-lead"
+              className="w-full rounded-lg border border-neutral-300 px-3 py-2 outline-none focus:border-emerald-500"
+            />
+          </label>
           {error && <p className="col-span-2 text-sm text-red-600">{error}</p>}
           <button
             type="submit"
@@ -182,21 +241,100 @@ export default function ContactsPage() {
       )}
       {!showForm && error && <p className="mt-4 text-sm text-red-600">{error}</p>}
 
+      {allTags.length > 0 && (
+        <div className="mt-6 flex flex-wrap items-center gap-2">
+          <HugeiconsIcon icon={Tag01Icon} size={16} className="text-neutral-400" />
+          <span className="text-xs font-medium text-neutral-500">Filter by segment:</span>
+          {allTags.map((tag) => {
+            const active = activeTags.includes(tag);
+            return (
+              <button
+                key={tag}
+                onClick={() => toggleTagFilter(tag)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium ${
+                  active
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                    : 'border-neutral-300 text-neutral-600 hover:bg-neutral-50'
+                }`}
+              >
+                {tag}
+              </button>
+            );
+          })}
+          {activeTags.length > 0 && (
+            <button
+              onClick={() => setActiveTags([])}
+              className="text-xs font-medium text-neutral-400 hover:text-neutral-700"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="mt-6 overflow-hidden rounded-xl border border-neutral-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-neutral-50 text-left text-neutral-500">
             <tr>
               <th className="px-6 py-3 font-medium">Name</th>
               <th className="px-6 py-3 font-medium">Phone</th>
+              <th className="px-6 py-3 font-medium">Tags</th>
               <th className="px-6 py-3 font-medium">Status</th>
               <th className="px-6 py-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
-            {contacts.map((c) => (
+            {visibleContacts.map((c) => (
               <tr key={c.id}>
                 <td className="px-6 py-3 text-neutral-800">{c.name ?? '—'}</td>
                 <td className="px-6 py-3 text-neutral-600">{c.phone}</td>
+                <td className="px-6 py-3">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {c.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="flex items-center gap-1 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600"
+                      >
+                        {tag}
+                        <button
+                          onClick={() => handleRemoveTag(c, tag)}
+                          className="text-neutral-400 hover:text-red-600"
+                        >
+                          <HugeiconsIcon icon={Cancel01Icon} size={11} />
+                        </button>
+                      </span>
+                    ))}
+                    {editingTagsFor === c.id ? (
+                      <input
+                        autoFocus
+                        value={newTagInput}
+                        onChange={(e) => setNewTagInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddTag(c);
+                          }
+                        }}
+                        onBlur={() => {
+                          if (newTagInput.trim()) handleAddTag(c);
+                          setEditingTagsFor(null);
+                        }}
+                        placeholder="new tag"
+                        className="w-20 rounded-full border border-neutral-300 px-2 py-0.5 text-xs outline-none focus:border-emerald-500"
+                      />
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setEditingTagsFor(c.id);
+                          setNewTagInput('');
+                        }}
+                        className="rounded-full border border-dashed border-neutral-300 px-2 py-0.5 text-xs text-neutral-400 hover:border-emerald-500 hover:text-emerald-600"
+                      >
+                        + tag
+                      </button>
+                    )}
+                  </div>
+                </td>
                 <td className="px-6 py-3">
                   {c.optedOut ? (
                     <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs text-red-600">
@@ -215,10 +353,10 @@ export default function ContactsPage() {
                 </td>
               </tr>
             ))}
-            {contacts.length === 0 && (
+            {visibleContacts.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-6 py-8 text-center text-neutral-500">
-                  No contacts yet.
+                <td colSpan={5} className="px-6 py-8 text-center text-neutral-500">
+                  {contacts.length === 0 ? 'No contacts yet.' : 'No contacts match this filter.'}
                 </td>
               </tr>
             )}

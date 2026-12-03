@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Res,
   UploadedFile,
   UseGuards,
@@ -21,6 +22,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { ContactsService } from './contacts.service';
 import { CreateContactDto } from './dto/create-contact.dto';
+import { UpdateContactDto } from './dto/update-contact.dto';
 
 @Controller('workspaces/:workspaceId/whatsapp/contacts')
 @UseGuards(JwtAuthGuard, WorkspaceGuard, RolesGuard)
@@ -28,8 +30,13 @@ export class ContactsController {
   constructor(private readonly service: ContactsService) {}
 
   @Get()
-  findAll(@Param('workspaceId') workspaceId: string) {
-    return this.service.findAll(workspaceId);
+  findAll(@Param('workspaceId') workspaceId: string, @Query('tag') tag?: string) {
+    return this.service.findAll(workspaceId, tag);
+  }
+
+  @Get('tags')
+  listTags(@Param('workspaceId') workspaceId: string) {
+    return this.service.listTags(workspaceId);
   }
 
   @Get('export')
@@ -56,6 +63,16 @@ export class ContactsController {
       throw new BadRequestException('No file uploaded');
     }
     return this.service.importFromCsv(workspaceId, file.buffer);
+  }
+
+  @Patch(':id')
+  @Roles('OWNER', 'ADMIN', 'SALES_AGENT')
+  update(
+    @Param('workspaceId') workspaceId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateContactDto,
+  ) {
+    return this.service.update(workspaceId, id, dto);
   }
 
   @Patch(':id/opt-out')

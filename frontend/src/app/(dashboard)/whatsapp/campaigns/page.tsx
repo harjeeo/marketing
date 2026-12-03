@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiFetch, apiPath, getWorkspaceId, ApiError } from '@/lib/api';
 
 interface Account {
@@ -16,6 +16,7 @@ interface Contact {
   name: string | null;
   phone: string;
   optedOut: boolean;
+  tags: string[];
 }
 interface Campaign {
   id: string;
@@ -43,6 +44,7 @@ export default function CampaignsPage() {
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sendTiming, setSendTiming] = useState<'now' | 'later'>('now');
+  const [segmentTags, setSegmentTags] = useState<string[]>([]);
   const [form, setForm] = useState({
     name: '',
     whatsappAccountId: '',
@@ -67,6 +69,27 @@ export default function CampaignsPage() {
         ? f.contactIds.filter((c) => c !== id)
         : [...f.contactIds, id],
     }));
+  }
+
+  const allTags = useMemo(() => {
+    const tags = new Set<string>();
+    for (const c of contacts) for (const t of c.tags) tags.add(t);
+    return [...tags].sort();
+  }, [contacts]);
+
+  const activeContacts = useMemo(() => contacts.filter((c) => !c.optedOut), [contacts]);
+
+  const segmentedContacts = useMemo(() => {
+    if (segmentTags.length === 0) return activeContacts;
+    return activeContacts.filter((c) => segmentTags.every((t) => c.tags.includes(t)));
+  }, [activeContacts, segmentTags]);
+
+  function toggleSegmentTag(tag: string) {
+    setSegmentTags((tags) => (tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag]));
+  }
+
+  function selectSegment() {
+    setForm((f) => ({ ...f, contactIds: segmentedContacts.map((c) => c.id) }));
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -213,21 +236,50 @@ export default function CampaignsPage() {
             <span className="mb-2 block text-sm text-neutral-600">
               Recipients ({form.contactIds.length} selected)
             </span>
+
+            {allTags.length > 0 && (
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-neutral-500">Segment:</span>
+                {allTags.map((tag) => {
+                  const active = segmentTags.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => toggleSegmentTag(tag)}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                        active
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                          : 'border-neutral-300 text-neutral-600 hover:bg-neutral-50'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={selectSegment}
+                  className="text-xs font-medium text-emerald-700 hover:underline"
+                >
+                  Select all ({segmentedContacts.length})
+                </button>
+              </div>
+            )}
+
             <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-neutral-200 p-3">
-              {contacts
-                .filter((c) => !c.optedOut)
-                .map((c) => (
-                  <label key={c.id} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={form.contactIds.includes(c.id)}
-                      onChange={() => toggleContact(c.id)}
-                    />
-                    {c.name ?? c.phone} <span className="text-neutral-400">({c.phone})</span>
-                  </label>
-                ))}
-              {contacts.length === 0 && (
-                <p className="text-sm text-neutral-500">No contacts available.</p>
+              {segmentedContacts.map((c) => (
+                <label key={c.id} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.contactIds.includes(c.id)}
+                    onChange={() => toggleContact(c.id)}
+                  />
+                  {c.name ?? c.phone} <span className="text-neutral-400">({c.phone})</span>
+                </label>
+              ))}
+              {segmentedContacts.length === 0 && (
+                <p className="text-sm text-neutral-500">No contacts match this segment.</p>
               )}
             </div>
           </div>
