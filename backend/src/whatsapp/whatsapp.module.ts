@@ -11,6 +11,8 @@ import { CampaignsController } from './campaigns.controller';
 import { MessagesService } from './messages.service';
 import { MessagesController } from './messages.controller';
 import { WebhookController } from './webhook.controller';
+import { AnalyticsService } from './analytics.service';
+import { AnalyticsController } from './analytics.controller';
 import { WhatsappCloudApiService } from './whatsapp-cloud-api.service';
 import { WhatsappCampaignProcessor } from './whatsapp-campaign.processor';
 import { WHATSAPP_CAMPAIGN_QUEUE } from './whatsapp.constants';
@@ -24,6 +26,7 @@ import { WHATSAPP_CAMPAIGN_QUEUE } from './whatsapp.constants';
     CampaignsController,
     MessagesController,
     WebhookController,
+    AnalyticsController,
   ],
   providers: [
     WhatsappAccountsService,
@@ -33,6 +36,7 @@ import { WHATSAPP_CAMPAIGN_QUEUE } from './whatsapp.constants';
     MessagesService,
     WhatsappCloudApiService,
     WhatsappCampaignProcessor,
+    AnalyticsService,
   ],
 })
 export class WhatsappModule {}

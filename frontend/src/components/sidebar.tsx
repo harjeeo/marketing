@@ -10,6 +10,7 @@ import {
   Contact01Icon,
   Megaphone01Icon,
   MessageMultiple01Icon,
+  ChartLineData01Icon,
   Settings01Icon,
   Logout01Icon,
 } from '@hugeicons/core-free-icons';
@@ -22,6 +23,7 @@ const navItems = [
   { label: 'Contacts', href: '/whatsapp/contacts', icon: Contact01Icon },
   { label: 'Campaigns', href: '/whatsapp/campaigns', icon: Megaphone01Icon },
   { label: 'Inbox', href: '/whatsapp/inbox', icon: MessageMultiple01Icon },
+  { label: 'Analytics', href: '/whatsapp/analytics', icon: ChartLineData01Icon },
   { label: 'Settings', href: '/settings', icon: Settings01Icon },
 ];
 
