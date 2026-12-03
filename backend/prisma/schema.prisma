@@ -26,6 +26,12 @@ enum TemplateStatus {
   DISABLED
 }
 
+enum TemplateHeaderType {
+  NONE
+  TEXT
+  IMAGE
+}
+
 enum CampaignStatus {
   DRAFT
   SCHEDULED
@@ -129,17 +135,22 @@ model Contact {
 }
 
 model MessageTemplate {
-  id                String         @id @default(cuid())
+  id                String             @id @default(cuid())
   workspaceId       String
   whatsappAccountId String
   name              String
-  language          String         @default("en")
+  language          String             @default("en")
   category          String
+  headerType        TemplateHeaderType @default(NONE)
+  headerText        String?
+  headerImageHandle String?
   bodyText          String
-  variables          String[]      @default([])
-  status            TemplateStatus @default(PENDING)
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  variables         String[]          @default([])
+  status            TemplateStatus     @default(PENDING)
+  metaTemplateId    String?
+  rejectionReason   String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
   workspace       Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   whatsappAccount WhatsappAccount @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
